@@ -24,10 +24,10 @@ jobs:
       - run: make
 
   build-product:
-    name: Product build (ubi10/go-toolset:1.25, CGO, FIPS)
+    name: Product build (ubi10/go-toolset:1.26, CGO, FIPS)
     runs-on: ubuntu-latest
     container:
-      image: registry.access.redhat.com/ubi10/go-toolset:1.25
+      image: registry.access.redhat.com/ubi10/go-toolset:1.26
       options: --user root
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
