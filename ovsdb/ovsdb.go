@@ -7,7 +7,9 @@ import (
 	"context"
 	"fmt"
 	"sync"
+	"time"
 
+	"github.com/cenkalti/backoff/v4"
 	"github.com/openstack-k8s-operators/openstack-network-exporter/config"
 	"github.com/openstack-k8s-operators/openstack-network-exporter/log"
 	"github.com/openstack-k8s-operators/openstack-network-exporter/ovsdb/ovs"
@@ -51,6 +53,8 @@ func connect(ctx context.Context) (client.Client, error) {
 		schema,
 		client.WithEndpoint(endpoint),
 		client.WithLogger(log.OvsdbLogger()),
+		// Retry forever: an exporter should recover from an OVSDB outage on its own.
+		client.WithReconnect(time.Second, backoff.NewConstantBackOff(time.Second)),
 	)
 	if err != nil {
 		log.Errf("NewOVSDBClient: %s", err)
@@ -79,7 +83,7 @@ func Get(ctx context.Context, result model.Model) error {
 		log.Errf("NewModelInfo: %s", err)
 		return err
 	}
-	res, err := db.Transact(ctx, ovsdb.Operation{
+	res, err := transact(ctx, db, ovsdb.Operation{
 		Op:    ovsdb.OperationSelect,
 		Table: info.Metadata.TableName,
 	})
@@ -115,7 +119,7 @@ func List[T model.Model](ctx context.Context, results *[]T) error {
 		return err
 	}
 
-	res, err := db.Transact(ctx, ovsdb.Operation{
+	res, err := transact(ctx, db, ovsdb.Operation{
 		Op:    ovsdb.OperationSelect,
 		Table: info.Metadata.TableName,
 	})
@@ -142,4 +146,29 @@ func List[T model.Model](ctx context.Context, results *[]T) error {
 		}
 	}
 	return nil
+}
+
+// libovsdb's reconnect mutex is not context-aware, so bound the caller's wait.
+// The abandoned goroutine stays blocked until reconnect, so during an outage
+// goroutines accumulate at scrape rate × downtime; they all drain afterwards
+// and the buffered channel keeps them from leaking.
+func transact(ctx context.Context, db client.Client, operations ...ovsdb.Operation) ([]ovsdb.OperationResult, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	type result struct {
+		operations []ovsdb.OperationResult
+		err        error
+	}
+	done := make(chan result, 1)
+	go func() {
+		operations, err := db.Transact(ctx, operations...)
+		done <- result{operations, err}
+	}()
+	select {
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	case result := <-done:
+		return result.operations, result.err
+	}
 }
