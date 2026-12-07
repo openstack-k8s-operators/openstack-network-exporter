@@ -108,6 +108,29 @@ func listDatapaths() error {
 	return SBList(ctx, &datapaths)
 }
 
+// ovn-remote and ovn-sb-connection may list several endpoints.
+func TestSBCommaSeparatedEndpoints(t *testing.T) {
+	dir := t.TempDir()
+	backend := filepath.Join(dir, "backend.sock")
+	srv := startSBServer(t, backend)
+	defer srv.Close()
+	t.Cleanup(func() {
+		if sbConn != nil {
+			sbForget(sbConn)
+		}
+	})
+
+	missing := filepath.Join(dir, "missing.sock")
+	t.Setenv("OPENSTACK_NETWORK_EXPORTER_OVN_SB_CONNECTION",
+		"unix:"+missing+",unix:"+backend)
+	if err := config.Parse(); err != nil {
+		t.Fatal(err)
+	}
+	if err := listDatapaths(); err != nil {
+		t.Fatalf("second endpoint should be used: %v", err)
+	}
+}
+
 // The SB client is cached: a restart or leader change of the SB database
 // must not leave it dead until the exporter restarts.
 func TestSBReconnectAfterServerRestart(t *testing.T) {

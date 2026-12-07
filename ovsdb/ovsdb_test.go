@@ -7,6 +7,7 @@ import (
 	"errors"
 	"net"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -188,6 +189,29 @@ func TestOVSReconnectRespectsContext(t *testing.T) {
 			}
 			if !errors.Is(err, context.DeadlineExceeded) {
 				t.Errorf("expected a context deadline error, got %v", err)
+			}
+		})
+	}
+}
+
+func TestSplitEndpoints(t *testing.T) {
+	tests := []struct {
+		name     string
+		endpoint string
+		want     []string
+	}{
+		{"empty", "", nil},
+		{"single", "ssl:10.0.0.1:6642", []string{"ssl:10.0.0.1:6642"}},
+		{"comma separated", "ssl:a:6642,ssl:b:6642", []string{"ssl:a:6642", "ssl:b:6642"}},
+		{"spaces after commas", "ssl:a:6642, ssl:b:6642", []string{"ssl:a:6642", "ssl:b:6642"}},
+		{"trailing comma", "ssl:a:6642,", []string{"ssl:a:6642"}},
+		{"empty entries", "ssl:a:6642,,ssl:b:6642", []string{"ssl:a:6642", "ssl:b:6642"}},
+		{"ipv6", "ssl:[fd00::1]:6642", []string{"ssl:[fd00::1]:6642"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := splitEndpoints(tt.endpoint); !slices.Equal(got, tt.want) {
+				t.Errorf("splitEndpoints(%q) = %v, want %v", tt.endpoint, got, tt.want)
 			}
 		})
 	}
