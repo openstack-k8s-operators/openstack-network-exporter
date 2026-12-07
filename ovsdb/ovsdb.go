@@ -6,6 +6,7 @@ package ovsdb
 import (
 	"context"
 	"fmt"
+	"strings"
 	"sync"
 	"time"
 
@@ -23,6 +24,17 @@ var (
 	ovsdbConn  client.Client
 	ovsdbModel model.DatabaseModel
 )
+
+// splitEndpoints splits a comma-separated OVSDB connection string.
+func splitEndpoints(endpoint string) []string {
+	var endpoints []string
+	for _, ep := range strings.Split(endpoint, ",") {
+		if ep = strings.TrimSpace(ep); ep != "" {
+			endpoints = append(endpoints, ep)
+		}
+	}
+	return endpoints
+}
 
 func connect(ctx context.Context) (client.Client, error) {
 	ovsdbLock.Lock()

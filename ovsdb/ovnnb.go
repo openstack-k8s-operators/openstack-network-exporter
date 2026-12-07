@@ -58,6 +58,11 @@ func nbConnect(ctx context.Context) (client.Client, error) {
 
 	log.Debugf("connecting to OVN NB DB: %s", endpoint)
 
+	endpoints := splitEndpoints(endpoint)
+	if len(endpoints) == 0 {
+		return nil, fmt.Errorf("no OVN NB endpoints")
+	}
+
 	schema, err := ovnnb.FullDatabaseModel()
 	if err != nil {
 		return nil, fmt.Errorf("OVN NB FullDatabaseModel: %w", err)
@@ -71,11 +76,14 @@ func nbConnect(ctx context.Context) (client.Client, error) {
 	}
 
 	opts := []client.Option{
-		client.WithEndpoint(endpoint),
 		client.WithLogger(log.OvsdbLogger()),
 	}
+	for _, ep := range endpoints {
+		opts = append(opts, client.WithEndpoint(ep))
+	}
 
-	if strings.HasPrefix(endpoint, "ssl:") {
+	// All endpoints are expected to share one scheme; check the first.
+	if strings.HasPrefix(endpoints[0], "ssl:") {
 		tlsCfg, err := loadNBTLSConfig()
 		if err != nil {
 			return nil, err
